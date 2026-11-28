@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Regenerate the four notebooks from the cell sources below (keeps the .ipynb diffs readable)."""
+"""Regenerate the notebooks from the cell sources below (keeps the .ipynb diffs readable)."""
 
 import json
 from pathlib import Path
@@ -609,6 +609,99 @@ pets.plot_examples(test_set, results, n=6);
 - Lower `TRAIN_LIMIT` (for example 100). Pretrained features usually help most when training
   data is scarce, which is the situation in the AirPods project.
 - Raise `TRAIN_LIMIT` to `None` and `EPOCHS` to 30 to see whether the plain U-Net catches up.
+
+_Your notes:_
+"""),
+])
+write("07_pets_data_scaling", [
+    md("""
+# 07 · How much training data before DINOv2 stops helping?
+
+`06` trains each model once on one training-set size. With a small training set, one run says
+little: the gap between the models can flip with the photos drawn or the random start. This
+notebook trains **both models at several training-set sizes, several times each**, on the
+Oxford-IIIT Pet dataset, and scores every run on the same test photos.
+
+- **Each seed** draws a different set of training photos and starts from a different
+  initialisation. Both models get the same draw at the same seed.
+- **Training length** is set in weight updates (`STEPS`), not epochs, so 50 photos are not
+  judged after 45 updates while 3,000 photos get 3,000 (see `pets.epochs_for`).
+- **Validation and test photos are fixed** for every run. Validation picks the best epoch;
+  test is only scored.
+- Like `06`, this uses masks only: no depth, focus or focal length, and the meta input is zero.
+
+**How this maps to the phone project:** a capture session is about 100 samples, so the rows
+for 50–250 photos are the ones that say whether DINOv2 should help there. Pets are an easier
+target than one small object, so treat the numbers as a direction, not a forecast.
+
+Every finished run is written to `RESULTS` straight away. If the notebook stops, re-run it and
+it carries on from the last finished run; delete the file to start over.
+"""),
+    code(SETUP),
+    code("""
+QUICK = True          # True: 3 sizes x 2 seeds (12 runs). False: 6 sizes x 3 seeds (36 runs)
+SIZES = [50, 250, 1000] if QUICK else [50, 100, 250, 500, 1000, None]   # None = every training photo
+SEEDS = [0, 1] if QUICK else [0, 1, 2]
+STEPS = 1500          # weight updates per run (at least 15 epochs, at most 300)
+IMAGE_SIZE = 256      # a multiple of 16
+VAL_SIZE = 300
+TEST_LIMIT = 1000     # None scores on all 3,669 test photos
+BATCH_SIZE = 16
+PETS_DIR = DATA / "oxford_pets"
+RESULTS = MODELS / "pets_sweep" / f"sweep_{IMAGE_SIZE}px_{STEPS}steps.json"
+""", tag="parameters"),
+    code("""
+from unetultra import pets
+
+trainval = pets.load_oxford_pets(PETS_DIR, "trainval")
+test_base = pets.load_oxford_pets(PETS_DIR, "test")
+test_set = pets.PetSegmentation(test_base, range(len(test_base))[: TEST_LIMIT or len(test_base)], IMAGE_SIZE)
+print(f"{len(trainval) - VAL_SIZE} photos to draw training sets from, {VAL_SIZE} validation, {len(test_set)} test")
+for n in SIZES:
+    n = n or len(trainval) - VAL_SIZE
+    print(f"  {n:5d} training photos: {pets.epochs_for(n, BATCH_SIZE, STEPS)} epochs")
+""", tag="data"),
+    md("""
+## Run the sweep
+
+One line when each run starts and one when it ends. The DINOv2 runs take longer: the frozen
+encoder runs on every training batch. Runs already in `RESULTS` are skipped.
+"""),
+    code("""
+rows = pets.run_sweep(trainval, test_set, SIZES, SEEDS, RESULTS, image_size=IMAGE_SIZE, val_size=VAL_SIZE,
+                      steps=STEPS, batch_size=BATCH_SIZE)
+"""),
+    md("""
+## Results
+
+`± ` is the spread (standard deviation) across seeds. The difference is DINOv2 minus the plain
+U-Net in mean test Dice; its interval is a 95% bootstrap over the test photos, using each
+photo's Dice averaged across seeds. With only two or three seeds, also look at the
+**DINOv2 wins** column: an interval above zero but a 1-of-2 win count is not a firm result.
+"""),
+    code("""
+summary = pets.summarise_sweep(rows)
+pets.print_sweep(summary)
+pets.plot_sweep(rows, summary);
+"""),
+    code("""
+helps = [s["train_size"] for s in summary if s["low"] > 0 and s["wins"] == s["seeds"]]
+hurts = [s["train_size"] for s in summary if s["high"] < 0 and s["wins"] == 0]
+if helps:
+    print(f"DINOv2 helps clearly and on every seed at {', '.join(map(str, helps))} training photos.")
+if hurts:
+    print(f"The plain U-Net is clearly better at {', '.join(map(str, hurts))} training photos.")
+unclear = [s["train_size"] for s in summary if s["train_size"] not in helps + hurts]
+if unclear:
+    print(f"No firm difference at {', '.join(map(str, unclear))} training photos (interval spans zero or seeds disagree).")
+"""),
+    md("""
+## Things to try
+
+- Set `QUICK = False` for the full curve; it takes about three times as long.
+- If the plain U-Net is still improving at the last epoch for the large sizes, raise `STEPS`;
+  a new `STEPS` writes to a new results file, so the two sweeps can be compared.
+- `IMAGE_SIZE = 512` matches the phone model's input exactly, at about four times the cost.
 
 _Your notes:_
 """),

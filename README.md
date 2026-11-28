@@ -124,6 +124,7 @@ jupyter lab notebooks
 | `04_export_coreml` | Exports each model as a bundle for the phone | `exports/<name>.unetmodel`, `exports/calibration.json` |
 | `05_compare_models` | Runs the exported bundles through Core ML on the Mac, side by side | one table with accuracy, latency and size |
 | `06_pets_unet_vs_dino` | Side experiment on the public Oxford-IIIT Pet dataset: plain U-Net against U-Net + DINOv2, masks only | Dice, IoU, speed, and whether the difference is beyond chance |
+| `07_pets_data_scaling` | The same comparison at several training-set sizes (50 photos to all), several seeds each; resumes if stopped | Dice against training size for both models, and at which sizes DINOv2 clearly helps |
 
 ### Models
 
